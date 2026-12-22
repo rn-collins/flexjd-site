@@ -106,12 +106,30 @@ jobs:
       # success() to every `if`, so a condition that tests for a FAILED step can never be
       # true - the step it depends on failing is exactly what makes success() false. That
       # is why the weekly audit never once filed an issue.
+      - name: Assemble scheduled link findings
+        if: always() && github.event_name == 'schedule' && (steps.external.outcome == 'failure' || steps.destinations.outcome == 'failure')
+        run: |
+          {
+            echo '# External link audit findings'
+            echo
+            echo "Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            for report in lychee-external-report.md external-destination-report.md; do
+              echo
+              echo "## $report"
+              if [ -s "$report" ]; then
+                cat "$report"
+              else
+                echo 'Report unavailable; inspect the workflow log before classifying findings.'
+              fi
+            done
+          } > scheduled-link-findings.md
+
       - name: Create issue for scheduled link findings
         if: always() && github.event_name == 'schedule' && (steps.external.outcome == 'failure' || steps.destinations.outcome == 'failure')
         uses: peter-evans/create-issue-from-file@v5
         with:
           title: "Automated external-link audit found unreachable or misdirected links"
-          content-filepath: ./lychee-external-report.md
+          content-filepath: ./scheduled-link-findings.md
           labels: maintenance,links
 
       # Single gate for every check above. Each check is continue-on-error so that the
@@ -136,7 +154,7 @@ jobs:
             failed=1
           fi
           if [ "${{ steps.destinations.outcome }}" = "failure" ]; then
-            echo "::error::External destinations check found soft-404s"
+            echo "::error::External destination audit failed (unreachable or misdirected links, or execution error)"
             cat ./external-destination-report.md || true
             failed=1
           fi
